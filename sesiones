@@ -1,0 +1,190 @@
+select p.PID,p.SPID,s.SID
+from v$process p,v$session s
+where s.paddr = p.addr
+and s.sid = &sid;
+
+select p.PID,p.SPID,s.SID
+from v$process p,v$session s
+where s.paddr = p.addr
+and p.SPID=&numerosspid;
+
+Sesiones de la base de datos, ordenadas por estado y ultima llamada
+
+
+-- TODAS LAS SESIONES, QUITANDO LAS VACIAS (SEGUNDO PLANO)
+ 
+
+col PROGRAM for a30
+select username, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session where username is not null and status='ACTIVE' order by 1,2,3;
+
+set lines 999
+col PROGRAM for a30
+col USERNAME for a30
+col OSUSER for a30
+select username, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session where username is not null order by 1,2,3;
+
+
+
+set lines 999
+col PROGRAM for a30
+col USERNAME for a30
+col OSUSER for a30
+select username, sid, serial#, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session where username is not null order by 1,2,3;
+
+
+--->   EN CASO DE RAC , USAR EL GV$SESSION
+set lines 999
+set pages 100
+col PROGRAM for a30
+col USERNAME for a30
+col OSUSER for a30
+col machine for a20
+select username, INST_ID, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from gv$session where username is not null order by 1,2,3;
+
+
+
+col PROGRAM for a30
+col USERNAME for a30
+col OSUSER for a30
+select username, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session order by 1,2,3;
+
+
+select username, status, last_call_et, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session where username='&usuario' order by 1,2,3;
+
+
+begin
+    for x in (
+            select Sid, Serial#, machine, program from gv$session
+            where  username in ('SILVESTRE')
+        ) loop
+        execute immediate 'Alter System Kill Session '''|| x.Sid || ',' || x.Serial# || ''' IMMEDIATE';
+    end loop;
+end;
+/
+exit;
+
+
+
+
+
+
+
+col PROGRAM for a30
+col USERNAME for a30
+col OSUSER for a30
+select username, status, last_call_et/60 minutos, SQL_ID, OSUSER, MACHINE, PROGRAM 
+from v$session where OSUSER='AdminCTRLM' order by 2;
+
+
+--TEXTO DEL SQL
+	set lines 999 pages 100
+	col SQL_TEXT for a100
+	SELECT a.username, a.last_call_et, a.SQL_ID, a.sid, a.SERIAL#, a.MACHINE, a.PROGRAM,
+		   b.sql_text,
+		   a.status
+	FROM   v$session a
+		   INNER JOIN v$sqlarea b
+			 ON a.sql_id = b.sql_id
+	order by 		a.SQL_ID; 
+
+
+-- Como encontrar que usuario esta ejecutando una query.
+set lines 999 pages 100
+col SQL_TEXT for a100
+SELECT a.username, a.sid, a.SERIAL#, a.MACHINE, a.PROGRAM,
+       b.sql_text,
+       a.status
+FROM   v$session a
+       INNER JOIN v$sqlarea b
+         ON a.sql_id = b.sql_id
+order by 		a.MACHINE; 
+
+
+
+
+-- sacar el texto del SQL_ID
+set lines 999 pages 100
+col SQL_TEXT for a100
+SELECT a.username, a.sid, a.SERIAL#,
+       b.sql_text,
+       a.status
+FROM   v$session a
+       INNER JOIN v$sqlarea b
+         ON a.sql_id = b.sql_id
+where a.sql_id='&sql_id';
+		 
+
+-- sacar el texto del SQL_ID  si el texto es muy grande
+set lines 999 pages 100
+col SQL_TEXT for a100
+set pages 20000
+set long 99999999
+SELECT a.username, a.sid, a.SERIAL#,
+       b.SQL_FULLTEXT,
+       a.status
+FROM   v$session a
+       INNER JOIN v$sqlarea b
+         ON a.sql_id = b.sql_id
+where a.sql_id='&sql_id';
+
+
+		 
+		 
+--MATAR SESSIONES		 
+select 'alter system kill session '''||sid||','||serial#||''' immediate;' from v$session where USERNAME='&USUARIO' and STATUS ='INACTIVE';		 
+
+select 'alter system kill session '''||sid||','||serial#||''' immediate;' from v$session where  STATUS ='ACTIVE' and USERNAME is not null;		 
+
+select 'alter system kill session '''||sid||','||serial#||''' immediate;' from v$session where USERNAME like '&usuario';		
+
+select 'alter system kill session '''||sid||','||serial#||''' immediate;' from v$session where USERNAME is not null;		
+
+alter system kill session 'SID,SERIAL' immediate;
+
+-- RAC
+
+select 'alter system kill session '''||sid||','||serial#||''' immediate;' from gv$session where USERNAME like '&usuario' ;
+
+
+-- SESIONES CON PARALELISMO  ((P000, P001, ...)
+V$PX_PROCESS
+V$PX_SESSION
+
+-- http://www.dba-oracle.com/t_v$_px_session.htm
+set echo on
+WITH px_session AS (
+   SELECT
+      qcsid,
+      qcserial#,
+      MAX (degree) degree,
+      MAX (req_degree) req_degree,
+      COUNT ( * ) no_of_processes
+   FROM
+      v$px_session p
+   GROUP BY qcsid, qcserial#)
+SELECT
+   s.sid,
+   s.username,
+   degree,
+   req_degree,
+   no_of_processes,
+   sql_text
+FROM
+   v$session s
+JOIN
+   px_session p
+ON
+   (s.sid = p.qcsid AND s.serial# = p.qcserial#)
+JOIN
+   v$sql sql
+ON
+   (sql.sql_id = s.sql_id
+AND
+   sql.child_number = s.sql_child_number);
+/
